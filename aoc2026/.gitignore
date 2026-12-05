@@ -1,0 +1,13 @@
+# C build output (binaries are extensionless: day3, day12, ...)
+/day[0-9]
+/day[0-9][0-9]
+*.dSYM/
+*.o
+*.obj
+*.a
+*.d
+
+# ccls / clangd indexes
+.ccls-cache/
+.cache/
+compile_commands.json
