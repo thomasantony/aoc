@@ -3,12 +3,13 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-const size_t MAXINPUTSIZE = 65536;
+#define MAXINPUTSIZE 65536
 #define MAXGRIDSIZE 255
 
 typedef struct {
-  char *data;
+  const char *data;
   size_t len;
 } Str_t;
 
@@ -18,7 +19,15 @@ typedef struct {
   size_t nrows;
 } Grid_t;
 
-static int read_file(const char *filename, Str_t *output) {
+Str_t str(const char* s)
+{
+    return (Str_t){
+        .data = s,
+        .len = strlen(s),
+    };
+}
+
+static inline int read_file(const char *filename, Str_t *output) {
   static char FILEBUF[65536] = {0};
 
   FILE *fp = fopen(filename, "r");
@@ -45,7 +54,7 @@ static int read_file(const char *filename, Str_t *output) {
   return 0;
 }
 
-static Grid_t *read_grid(const Str_t *input, Grid_t *output) {
+static inline Grid_t *read_grid(const Str_t *input, Grid_t *output) {
   if (output == NULL) {
     fprintf(stderr, "output pointer cannot be NULL");
     return NULL;
@@ -53,7 +62,7 @@ static Grid_t *read_grid(const Str_t *input, Grid_t *output) {
   size_t row = 0;
   size_t col = 0;
 
-  char *ptr = input->data;
+  const char *ptr = input->data;
   size_t processed = 0;
 
   // Loop over each character and add to grid
@@ -84,3 +93,15 @@ static Grid_t *read_grid(const Str_t *input, Grid_t *output) {
   return output;
 }
 
+static inline Str_t join_lines(const Str_t* s, char* out)
+{
+    size_t j = 0;
+    for(size_t i = 0; i < s->len; i++)
+    {
+        if(s->data[i] != '\n')
+        {
+            out[j++] = s->data[i];
+        }
+    }
+    return (Str_t){.data = out, .len=j };
+}
