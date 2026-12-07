@@ -55,9 +55,14 @@ int parse_line(const char* line, Node* node)
     return 0;
 }
 
+bool is_val_valid(int val)
+{
+    return (val > 0 && val < MAX_NODES);
+}
+
 bool is_node_valid(const Node* node)
 {
-    return (node->val > 0 && node->val < MAX_NODES);
+    return is_val_valid(node->val);
 }
 
 void print_node(const Node* node)
@@ -84,11 +89,11 @@ void print_grid(const Grid* grid)
     }
 }
 
-bool is_node_connected_to(const Node* node, int conn)
+bool is_node_connected_to(const Node* node, const Node* target)
 {
-    for(size_t i = 0; i < node->num_conn; i++)
+    for (size_t i = 0; i < node->num_conn; i++)
     {
-        if(node->conn[i] == conn)
+        if (node->conn[i] == target->val)
         {
             return true;
         }
@@ -96,89 +101,114 @@ bool is_node_connected_to(const Node* node, int conn)
     return false;
 }
 
-Node* add_node(Grid* grid, const Node* node)
+Node* get_or_create_node(Grid* grid, int val)
 {
-    if (is_node_valid(node) == false)
+    if (!is_val_valid(val))
     {
-        fprintf(stderr, "Node val out of range: %d\n", node->val);
+        fprintf(stderr, "Node val out of range: %d\n", val);
         return NULL;
     }
-    bool already_present = is_node_valid(&grid->nodes[node->val]);
 
-    if (!already_present)
+    Node* slot = &grid->nodes[val];
+    if (!is_node_valid(slot))
     {
-        // Only overwrite node if it was not already present
-        grid->nodes[node->val] = *node;
-        grid->valid_indices[grid->num_nodes++] = (size_t)node->val;
-    }else{
-        // Only add the connections?
-        Node* existing = &grid->nodes[node->val];
-        for(size_t i = 0; i < node->num_conn; i++)
-        {
-            existing->conn[existing->num_conn++] = node->conn[i];
-        }
-    }
-
-    grid->nodes[node->val].dist_from_corner = -1;
-
-    // Add "backlinks" from the connected nodes if needed
-    for(size_t i = 0; i < node->num_conn; i++)
-    {
-        Node new_node = {
-            .val = node->conn[i],
+        *slot = (Node){
+            .val = val,
             .num_conn = 0,
+            .dist_from_corner = -1,
         };
-        Node* n = add_node(grid, &new_node);
-        if(is_node_connected_to(n, node->val) == false)
+        grid->valid_indices[grid->num_nodes++] = (size_t)val;
+    }
+    return slot;
+}
+
+bool add_connection(Node* node, const Node* target)
+{
+    if (is_node_connected_to(node, target))
+    {
+        return true;
+    }
+    if (node->num_conn >= MAX_CONN)
+    {
+        fprintf(stderr, "Node %d exceeded MAX_CONN (%d)\n", node->val, MAX_CONN);
+        return false;
+    }
+    node->conn[node->num_conn++] = target->val;
+    return true;
+}
+
+bool add_edge(Grid* grid, int a_val, int b_val)
+{
+    Node* a = get_or_create_node(grid, a_val);
+    Node* b = get_or_create_node(grid, b_val);
+    if (a == NULL || b == NULL)
+    {
+        return false;
+    }
+    return add_connection(a, b) && add_connection(b, a);
+}
+
+Node* add_node(Grid* grid, const Node* node)
+{
+    Node* dst = get_or_create_node(grid, node->val);
+    if (dst == NULL)
+    {
+        return NULL;
+    }
+    for (size_t i = 0; i < node->num_conn; i++)
+    {
+        if (!add_edge(grid, node->val, node->conn[i]))
         {
-            n->conn[n->num_conn++] = node->val;
+            return NULL;
         }
     }
-    return &grid->nodes[node->val];
+    return dst;
 }
 
 
-// Use a BFS iteration to update position values of all the nodes in the grid
-// starting from a root node
-//
-// The assumption is that all the nodes are connected
-int bfs_get_middle_node(Grid* grid)
+// Multi-source BFS from all corner nodes (degree < 3).
+// On an odd N x N grid, the unique farthest node (last enqueued) is the center.
+const Node* bfs_get_middle_node(Grid* grid)
 {
     static Node* queue[MAX_NODES];
     size_t head = 0, tail = 0;
 
-    // Add all corner nodes to the frontier
-    for(size_t i = 0; i<grid->num_nodes; i++)
+    // Reset distances and seed the frontier with all corner nodes
+    for (size_t i = 0; i < grid->num_nodes; i++)
     {
         Node* current_node = &grid->nodes[grid->valid_indices[i]];
-        if(current_node->num_conn < 3)
+        if (current_node->num_conn < 3)
         {
             current_node->dist_from_corner = 0;
             queue[tail++] = current_node;
         }
+        else
+        {
+            current_node->dist_from_corner = -1;
+        }
     }
 
-    // Expand until there is no more nodes in the frontier
-    while(head < tail)
+    if (tail == 0)
+    {
+        return NULL;
+    }
+
+    // Expand until there are no more nodes in the frontier
+    while (head < tail)
     {
         Node* current = queue[head++];
-        // Update the position of all the connected nodes that have not been seen yet
-        for(size_t i = 0; i < current->num_conn; i++)
+        for (size_t i = 0; i < current->num_conn; i++)
         {
             Node* next_node = &grid->nodes[current->conn[i]];
-            if(next_node -> dist_from_corner != -1)
+            if (!is_node_valid(next_node) || next_node->dist_from_corner != -1)
             {
                 continue;
             }
-
-            if (is_node_valid(next_node))
-            {
-                next_node->dist_from_corner = current->dist_from_corner + 1;
-                queue[tail++] = next_node;
-            }
+            next_node->dist_from_corner = current->dist_from_corner + 1;
+            queue[tail++] = next_node;
         }
     }
-    return queue[tail - 1]->val;
+    return queue[tail - 1];
 }
 
 
@@ -210,8 +240,8 @@ int main(void)
         }
     }
 
-    int middle = bfs_get_middle_node(&grid);
-    assert(middle == 6);
+    const Node* middle = bfs_get_middle_node(&grid);
+    assert(middle->val == 6);
 
     memset(&grid, 0, sizeof(grid));
 
@@ -235,8 +265,8 @@ int main(void)
             return 1;
         }
     }
-    int part1_sol = bfs_get_middle_node(&grid);
-    printf("Part 1: %d\n", part1_sol);
+    const Node* part1_sol = bfs_get_middle_node(&grid);
+    printf("Part 1: %d\n", part1_sol->val);
 
 
     fclose(fp);
