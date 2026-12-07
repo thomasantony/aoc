@@ -8,7 +8,7 @@ class ActionKind(Enum):
     APPEND = 1
     MUL = 2
     DIV = 3
-    CHANGE = 4
+    REPLACE = 4
     OCT = 5
     BKSP = 6
 
@@ -43,7 +43,7 @@ class Action:
         elif self.kind == ActionKind.DIV:
             assert self.op1 is not None
             return val // self.op1
-        elif self.kind == ActionKind.CHANGE:
+        elif self.kind == ActionKind.REPLACE:
             assert self.op1 is not None and self.op2 is not None
             return int(str(val).replace(str(self.op1), str(self.op2)))
         elif self.kind == ActionKind.OCT:
@@ -65,7 +65,7 @@ def parse_actions(raw: str) -> List[Action]:
             actions.append(Action(ActionKind.BKSP))
         elif "->" in inner:
             op1, op2 = inner.split("->", 1)
-            actions.append(Action(ActionKind.CHANGE, int(op1), int(op2)))
+            actions.append(Action(ActionKind.REPLACE, int(op1), int(op2)))
         elif inner.startswith("*"):
             actions.append(Action(ActionKind.MUL, int(inner[1:])))
         elif inner.startswith("/"):
