@@ -80,27 +80,22 @@ int apply_action(Node node_val, const Action* action)
 const bool* bfs_find_reachable(Node node, const ActionSet* valid_actions, int num_steps){
     // Define these as static as these are pretty big for the stack
     static bool seen[MAXCALCVALUE];
-    static Node frontier[MAXCALCVALUE + 1];
-    static Node next_frontier[MAXCALCVALUE + 1];
+    static Node queue[MAXCALCVALUE + 1];
 
     memset(seen, 0, sizeof(seen));
-    memset(frontier, -1, sizeof(frontier));
-    memset(next_frontier, -1, sizeof(next_frontier));
 
-    size_t idx = 0;
+    size_t head = 0, tail = 0;
     seen[node] = true;
-    frontier[0] = node;
 
-    Node* p_frontier = frontier;
-    Node* p_next_frontier = next_frontier;
-    while(num_steps > 0)
+    queue[tail++] = node;
+
+    for(int step = 0; step < num_steps; step++)
     {
-        idx = 0;
-        // Index for next_frontier
-        size_t j = 0;
-        while(true)
+        // Make sure we stop the expansion after a single step
+        size_t step_end = tail;
+        while(head < step_end)
         {
-            Node current_node = p_frontier[idx++];
+            Node current_node = queue[head++];
             if(current_node < 0)
             {
                 break;
@@ -114,24 +109,10 @@ const bool* bfs_find_reachable(Node node, const ActionSet* valid_actions, int nu
                 if (new_node >= 0 && new_node < MAXCALCVALUE && !seen[new_node])
                 {
                     seen[new_node] = true;
-                    p_next_frontier[j++] = new_node;
+                    queue[tail++] = new_node;
                 }
             }
         }
-        // Nothing more to expand. So stop
-        if(j == 0)
-        {
-            break;
-        }
-        // we swap pointers and then start next iteration
-        // "terminate" with -1
-        p_next_frontier[j] = -1;
-
-        Node* tmp = p_frontier;
-        p_frontier = p_next_frontier;
-        p_next_frontier = tmp;
-
-        num_steps--;
     }
     
     return seen;
