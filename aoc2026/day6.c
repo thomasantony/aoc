@@ -8,12 +8,14 @@
 #define MAX_CONN 4
 #define MAX_NODES 10000
 
-typedef struct 
+typedef struct
 {
     int val;
     int conn[MAX_CONN];
     size_t num_conn;
     int dist_from_corner;
+    int x;
+    int y;
 } Node;
 
 typedef struct
@@ -22,7 +24,6 @@ typedef struct
     size_t valid_indices[MAX_NODES];
     size_t num_nodes;
 } Grid;
-
 
 int parse_line(const char* line, Node* node)
 {
@@ -67,7 +68,9 @@ bool is_node_valid(const Node* node)
 
 void print_node(const Node* node)
 {
-    printf("Node { val: %d, dist: %d, num_conn: %zu, to: [", node->val, node->dist_from_corner, node->num_conn);
+    printf("Node { val: %d, coord: (%d, %d), dist: %d, num_conn: %zu, to: [", node->val,
+            node->x, node->y,
+            node->dist_from_corner, node->num_conn);
     for (size_t i = 0; i < node->num_conn && i < MAX_CONN; i++)
     {
         if (i > 0)
@@ -211,6 +214,88 @@ const Node* bfs_get_middle_node(Grid* grid)
     return queue[tail - 1];
 }
 
+// Assign (x, y) coordinates (up to rotation/reflection) by walking one border
+// edge from a corner to form the top row, then sweeping downward row by row.
+void fill_coords(Grid* grid)
+{
+    static bool seen[MAX_NODES];
+    static Node* row_buf[MAX_NODES];
+    memset(seen, 0, sizeof(seen));
+
+    Node* corner = NULL;
+    for (size_t i = 0; i < grid->num_nodes; i++)
+    {
+        Node* current_node = &grid->nodes[grid->valid_indices[i]];
+        if (current_node->num_conn < 3)
+        {
+            corner = current_node;
+            break;
+        }
+    }
+    if (corner == NULL)
+    {
+        fprintf(stderr, "No corner node found!\n");
+        abort();
+    }
+
+    // Walk one border edge from corner to the next corner -> top row (y = 0)
+    size_t row_len = 0;
+    Node* cur = corner;
+    while (true)
+    {
+        cur->x = (int)row_len;
+        cur->y = 0;
+        seen[cur->val] = true;
+        row_buf[row_len++] = cur;
+
+        if (cur->num_conn == 0 || (row_len > 1 && cur->num_conn == 2))
+        {
+            break;
+        }
+
+        Node* next = NULL;
+        for (size_t i = 0; i < cur->num_conn; i++)
+        {
+            Node* cand = &grid->nodes[cur->conn[i]];
+            if (!seen[cand->val] && cand->num_conn <= 3)
+            {
+                next = cand;
+                break;
+            }
+        }
+        assert(next != NULL);
+        cur = next;
+    }
+
+    // Sweep downward row by row: each node's only unseen neighbor is (x, y + 1)
+    while (row_len > 0)
+    {
+        size_t next_len = 0;
+        for (size_t i = 0; i < row_len; i++)
+        {
+            Node* node = row_buf[i];
+            Node* below = NULL;
+            for (size_t j = 0; j < node->num_conn; j++)
+            {
+                Node* cand = &grid->nodes[node->conn[j]];
+                if (!seen[cand->val])
+                {
+                    below = cand;
+                    break;
+                }
+            }
+            if (below == NULL)
+            {
+                break;
+            }
+            below->x = node->x;
+            below->y = node->y + 1;
+            seen[below->val] = true;
+            row_buf[next_len++] = below;
+        }
+        row_len = next_len;
+    }
+}
 
 int main(void)
 {
@@ -242,6 +327,8 @@ int main(void)
 
     const Node* middle = bfs_get_middle_node(&grid);
     assert(middle->val == 6);
+    fill_coords(&grid);
+    print_grid(&grid);
 
     memset(&grid, 0, sizeof(grid));
 
