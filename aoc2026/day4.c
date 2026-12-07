@@ -2,35 +2,64 @@
 #include "aoc.h"
 
 
-bool is_string_periodic(const Str_t* s, size_t p)
-{
-    for(size_t i=0; i < p; i++)
-    {
-        char ch = s->data[i];
-        for(size_t idx=i; idx<s->len;idx+=p)
-        {
-            if(s->data[idx] =='?') continue;
-            
-            if ((ch != '?') && (s->data[idx] != ch))
-            {
-                return false;
-            }
-
-            ch = s->data[idx];
-        }
-    }
-    return true;
-}
-
 int get_string_period(const Str_t* s)
 {
-    for(size_t p = 1;p<=s->len;p++)
+    // Find indices of all the non-'?' chars
+    size_t valid_chars[s->len];
+    bool invalid_periods[s->len+1];
+    memset(invalid_periods, 0, sizeof(invalid_periods));
+
+    size_t num_chars = 0;
+    for(size_t i = 0; i < s->len; i++)
     {
-        if(is_string_periodic(s, p))
+        if(s->data[i] != '?')
+        {
+            valid_chars[num_chars++] = i;
+        }
+    }
+
+    // Now for each pair, figure out which periods are ruled out
+    for(size_t i = 0; i < num_chars; i++)
+    {
+        for(size_t j = i; j < num_chars; j++)
+        {
+            char ch1 = s->data[valid_chars[i]];
+            char ch2 = s->data[valid_chars[j]];
+            bool is_match = (ch1 == ch2);
+            // if not a conflict, then they do not rule out any periods
+            if(is_match){
+                continue;
+            }
+
+            size_t dist = valid_chars[j] - valid_chars[i];
+            if (invalid_periods[dist])
+            {
+                continue;
+            }
+            invalid_periods[dist] = true;
+        }
+    }
+
+    for (size_t p=1; p < s->len; p++)
+    {
+        bool is_ok = true;
+        size_t d = p;
+        // Check all multiples of p
+        while (d < s->len)
+        {
+            if(invalid_periods[d] == true)
+            {
+                is_ok = false;
+                break;
+            }
+            d += p;
+        }
+        if(is_ok)
         {
             return p;
         }
     }
+
     return s->len;
 }
 
@@ -84,7 +113,7 @@ int main()
     size_t part1_sol = part1_solution(&data);
     printf("Part 1: %zu\n", part1_sol);
 
-    char part2_data_buf[data.len];
+    char part2_data_buf[data.len+1];
     Str_t part2_data = join_lines(&data, part2_data_buf);
     size_t part2_sol = part1_solution(&part2_data);
     printf("Part 2: %zu\n", part2_sol);
