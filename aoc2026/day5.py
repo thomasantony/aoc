@@ -1,89 +1,56 @@
-from typing import List, Optional
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from enum import Enum
-from collections.abc import Iterator
 
-
-class ActionKind(Enum):
-    APPEND = 1
-    MUL = 2
-    DIV = 3
-    REPLACE = 4
-    OCT = 5
-    BKSP = 6
+Action = Callable[[int], int]
 
 
 @dataclass
 class Node:
     val: int
 
-    def is_valid(self):
+    def is_valid(self) -> bool:
         return self.val < 10000
 
-    def __hash__(self):
+    def __hash__(self) -> int:
         return self.val
 
 
-@dataclass
-class Action:
-    """Represents the action performed by a button"""
-
-    kind: ActionKind
-    op1: Optional[int] = None
-    op2: Optional[int] = None
-
-    def apply(self, val: int) -> int:
-        """Applies the given action to an integer value"""
-        if self.kind == ActionKind.APPEND:
-            assert self.op1 is not None
-            return val * 10 + self.op1
-        elif self.kind == ActionKind.MUL:
-            assert self.op1 is not None
-            return val * self.op1
-        elif self.kind == ActionKind.DIV:
-            assert self.op1 is not None
-            return val // self.op1
-        elif self.kind == ActionKind.REPLACE:
-            assert self.op1 is not None and self.op2 is not None
-            return int(str(val).replace(str(self.op1), str(self.op2)))
-        elif self.kind == ActionKind.OCT:
-            return int(oct(val)[2:])
-        elif self.kind == ActionKind.BKSP:
-            return val // 10
+def parse_action(token: str) -> Action:
+    """Parse a single button token like '[*9]' into an int -> int callable."""
+    if not (token.startswith("[") and token.endswith("]")):
+        raise ValueError(f"Invalid action token: {token!r}")
+    inner = token[1:-1]
+    if inner == "oct":
+        return lambda v: int(oct(v)[2:])
+    if inner == "bksp":
+        return lambda v: v // 10
+    if "->" in inner:
+        a, b = inner.split("->", 1)
+        return lambda v: int(str(v).replace(a, b))
+    if inner.startswith("*"):
+        n = int(inner[1:])
+        return lambda v: v * n
+    if inner.startswith("/"):
+        n = int(inner[1:])
+        return lambda v: v // n
+    if inner.isdigit():
+        n = int(inner)
+        return lambda v: v * 10 + n
+    raise ValueError(f"Unknown action token: {token!r}")
 
 
-def parse_actions(raw: str) -> List[Action]:
+def parse_actions(raw: str) -> list[Action]:
     """Parse a whitespace-separated string of button tokens into Actions."""
-    actions: List[Action] = []
-    for token in raw.split():
-        if not (token.startswith("[") and token.endswith("]")):
-            raise ValueError(f"Invalid action token: {token!r}")
-        inner = token[1:-1]
-        if inner == "oct":
-            actions.append(Action(ActionKind.OCT))
-        elif inner == "bksp":
-            actions.append(Action(ActionKind.BKSP))
-        elif "->" in inner:
-            op1, op2 = inner.split("->", 1)
-            actions.append(Action(ActionKind.REPLACE, int(op1), int(op2)))
-        elif inner.startswith("*"):
-            actions.append(Action(ActionKind.MUL, int(inner[1:])))
-        elif inner.startswith("/"):
-            actions.append(Action(ActionKind.DIV, int(inner[1:])))
-        elif inner.isdigit():
-            actions.append(Action(ActionKind.APPEND, int(inner)))
-        else:
-            raise ValueError(f"Unknown action token: {token!r}")
-    return actions
+    return [parse_action(token) for token in raw.split()]
 
 
-def expand_node(node: Node, valid_actions: List[Action]) -> Iterator[Node]:
+def expand_node(node: Node, valid_actions: list[Action]) -> Iterator[Node]:
     for action in valid_actions:
-        yield Node(action.apply(node.val))
+        yield Node(action(node.val))
 
 
 def bfs_find_reachable(
-    root: Node, valid_actions: List[Action], num_steps: int
+    root: Node, valid_actions: list[Action], num_steps: int
 ) -> set[Node]:
     """Find all reachable nodes for the graph using breadth-first-search"""
 
@@ -106,13 +73,13 @@ def bfs_find_reachable(
     return seen
 
 
-def part1(input_actions: List[Action]) -> int:
+def part1(input_actions: list[Action]) -> int:
     """Finds sum of every distinct number that can be reached using 3 button presses"""
     output = bfs_find_reachable(Node(0), input_actions, 3)
     return sum([n.val for n in output])
 
 
-def part2(input_actions: List[Action]) -> int:
+def part2(input_actions: list[Action]) -> int:
     """Finds sum of every distinct number that can be reached using *any number* of
     button presses"""
     output = bfs_find_reachable(Node(0), input_actions, 1000)
