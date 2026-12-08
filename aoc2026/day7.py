@@ -1,109 +1,95 @@
-import re
-from typing import Dict, List, Tuple, Optional
-from enum import Enum
-from dataclasses import dataclass
 import collections as cl
+from dataclasses import dataclass
+import re
 import numpy as np
 
 
-class OpKind(Enum):
-    Undefined = 0
-    AbsPos = 1
-    RelPos = 2
-    Between = 3
-
-
 @dataclass(frozen=True)
-class Instruction:
+class AbsPos:
     subject: str
-    kind: OpKind
-    pos: Optional[Tuple[int, int]] = None
-    target: Optional[str] = None
-    target2: Optional[str] = None
+    pos: tuple[int, int]
 
     @property
     def variables(self) -> tuple[str, ...]:
-        return tuple(
-            v for v in (self.subject, self.target, self.target2) if v is not None
-        )
+        return (self.subject,)
 
 
-REGEX_LIST = {
-    OpKind.AbsPos: re.compile(r"([A-Z]+) is at ([\d+-]+),([\d+-]+)"),
-    OpKind.RelPos: re.compile(r"([A-Z]+) is ([\d+-]+),([\d+-]+) from ([A-Z]+)"),
-    OpKind.Between: re.compile(r"([A-Z]+) is between ([A-Z]+) and ([A-Z]+)"),
-}
+@dataclass(frozen=True)
+class RelPos:
+    subject: str
+    pos: tuple[int, int]
+    target: str
+
+    @property
+    def variables(self) -> tuple[str, ...]:
+        return (self.subject, self.target)
 
 
-instructions: Dict[str, List[Instruction]] = cl.defaultdict(list)
+@dataclass(frozen=True)
+class Between:
+    subject: str
+    target: str
+    target2: str
 
-def parse_line(line: str):
-    found = False
-    for kind, regex in REGEX_LIST.items():
-        match = regex.prefixmatch(line)
-        if not match:
-            continue
-        found = True
-        name = match.group(1)
-        if kind == OpKind.AbsPos:
-            inst = Instruction(
-                name,
-                kind,
-                pos = (int(match.group(2)), int(match.group(3))),
-            )
-
-        elif kind == OpKind.RelPos:
-            inst = Instruction(
-                name,
-                kind,
-                pos = (int(match.group(2)), int(match.group(3))),
-                target = match.group(4),
-            )
-        else:
-            inst = Instruction(
-                name,
-                kind,
-                target = match.group(2),
-                target2 = match.group(3),
-            )
-
-        for var in inst.variables:
-            instructions[var].append(inst)
-        break
+    @property
+    def variables(self) -> tuple[str, ...]:
+        return (self.subject, self.target, self.target2)
 
 
-    if not found:
-        raise RuntimeError("Could not parse line:", line)
+Instruction = AbsPos | RelPos | Between
+
+ABS_RE = re.compile(r"([A-Z]+) is at ([\d+-]+),([\d+-]+)")
+REL_RE = re.compile(r"([A-Z]+) is ([\d+-]+),([\d+-]+) from ([A-Z]+)")
+BETWEEN_RE = re.compile(r"([A-Z]+) is between ([A-Z]+) and ([A-Z]+)")
+
+instructions: dict[str, list[Instruction]] = cl.defaultdict(list)
 
 
+def parse_line(line: str) -> None:
+    inst: Instruction
+    if m := ABS_RE.match(line):
+        inst = AbsPos(m.group(1), (int(m.group(2)), int(m.group(3))))
+    elif m := REL_RE.match(line):
+        inst = RelPos(m.group(1), (int(m.group(2)), int(m.group(3))), m.group(4))
+    elif m := BETWEEN_RE.match(line):
+        inst = Between(m.group(1), m.group(2), m.group(3))
+    else:
+        raise RuntimeError(f"Could not parse line: {line!r}")
 
-def solve_for_position(inst_list: List[Instruction], variables: List[str]) -> Dict[str, Tuple[int, int]]:
-    """Returns A and b"""
+    for var in inst.variables:
+        instructions[var].append(inst)
+
+
+def solve_for_position(
+    inst_list: set[Instruction], variables: set[str]
+) -> dict[str, tuple[int, int]]:
+    """Solve linear system Ax = b for all variable coordinates."""
     # column index by name
-    items = dict(enumerate(sorted(set(variables))))
+    items = dict(enumerate(sorted(variables)))
     item_indices = {name: idx for idx, name in items.items()}
 
     A = np.zeros((len(inst_list), len(items)))
     b = np.zeros((len(inst_list), 2))  # x and y coords
 
     for row, inst in enumerate(inst_list):
-        if inst.kind == OpKind.AbsPos:
-            A[row][item_indices[inst.subject]] = 1.0
-            b[row] = inst.pos
-        elif inst.kind == OpKind.RelPos:
-            A[row][item_indices[inst.subject]] = 1.0
-            A[row][item_indices[inst.target]] = -1.0
-            b[row] = inst.pos
-        elif inst.kind == OpKind.Between:
-            A[row][item_indices[inst.subject]] = 1.0
-            A[row][item_indices[inst.target]] = -0.5
-            A[row][item_indices[inst.target2]] = -0.5
-            b[row] = (0., 0.)
+        match inst:
+            case AbsPos(subject, pos):
+                A[row, item_indices[subject]] = 1.0
+                b[row] = pos
+            case RelPos(subject, pos, target):
+                A[row, item_indices[subject]] = 1.0
+                A[row, item_indices[target]] = -1.0
+                b[row] = pos
+            case Between(subject, target, target2):
+                A[row, item_indices[subject]] = 1.0
+                A[row, item_indices[target]] = -0.5
+                A[row, item_indices[target2]] = -0.5
+                b[row] = (0.0, 0.0)
 
-    sol, _, _, _ = np.linalg.lstsq(A, b)
-    
+    sol, _, _, _ = np.linalg.lstsq(A, b, rcond=None)
+
     return {
-        name: tuple([round(i) for i in pos])
+        name: (round(float(pos[0])), round(float(pos[1])))
         for ((_, name), pos) in zip(items.items(), sol)
     }
 
