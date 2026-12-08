@@ -54,6 +54,31 @@ static inline int read_file(const char *filename, Str_t *output) {
   return 0;
 }
 
+static inline int read_file_by_line(const char *filename, 
+        int (*parse_line)(const char* str, void* context), void* context) {
+  static char LINE[65535] = {0};
+
+  FILE *fp = fopen(filename, "r");
+  // Always check for NULL
+  if (fp == NULL) {
+    perror("Error opening file");
+    return -1;
+  }
+
+  while(fgets(LINE, 65535, fp) != NULL)
+  {
+      if(parse_line(LINE, context) != 0)
+      {
+          fprintf(stderr, "parse_line callback returned error\n");
+          return -1;
+      }
+  }
+
+  // Close the stream to flush buffers and free resources
+  fclose(fp);
+  return 0;
+}
+
 static inline Grid_t *read_grid(const Str_t *input, Grid_t *output) {
   if (output == NULL) {
     fprintf(stderr, "output pointer cannot be NULL");
